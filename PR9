@@ -1,0 +1,131 @@
+# Monte Carlo Tree Search (MCTS) for Tic-Tac-Toe
+# Also demonstrates Minimax for comparison
+ 
+import random
+import math
+ 
+# ── Board helpers ─────────────────────────────────────────
+def make_board():
+    return [0] * 9   # 0=empty, 1=X, -1=O
+ 
+def get_winner(b):
+    lines = [(0,1,2),(3,4,5),(6,7,8),
+             (0,3,6),(1,4,7),(2,5,8),
+             (0,4,8),(2,4,6)]
+    for a,c,d in lines:
+        if b[a] == b[c] == b[d] != 0:
+            return b[a]
+    return 0
+ 
+def is_draw(b):
+    return 0 not in b and get_winner(b) == 0
+ 
+def moves(b):
+    return [i for i in range(9) if b[i] == 0]
+ 
+def apply(b, move, player):
+    nb = b[:]
+    nb[move] = player
+    return nb
+ 
+# ── Minimax ───────────────────────────────────────────────
+def minimax(b, player):
+    w = get_winner(b)
+    if w != 0:   return w
+    if is_draw(b): return 0
+    results = [minimax(apply(b, m, player), -player) for m in moves(b)]
+    return max(results) if player == 1 else min(results)
+ 
+def best_minimax_move(b, player):
+    best_score = -float('inf') * player
+    best_move  = None
+    for m in moves(b):
+        score = minimax(apply(b, m, player), -player)
+        if player == 1 and score > best_score:
+            best_score, best_move = score, m
+        if player == -1 and score < best_score:
+            best_score, best_move = score, m
+    return best_move
+ 
+# ── MCTS ──────────────────────────────────────────────────
+class Node:
+    def __init__(self, board, player, parent=None):
+        self.board    = board
+        self.player   = player
+        self.parent   = parent
+        self.children = []
+        self.wins     = 0
+        self.visits   = 0
+        self.untried  = moves(board)
+ 
+    def ucb1(self):
+        if self.visits == 0:
+            return float('inf')
+        return (self.wins / self.visits +
+                math.sqrt(2 * math.log(self.parent.visits) / self.visits))
+ 
+    def expand(self):
+        m  = self.untried.pop(random.randrange(len(self.untried)))
+        nb = apply(self.board, m, self.player)
+        child = Node(nb, -self.player, self)
+        self.children.append(child)
+        return child
+ 
+    def simulate(self):
+        b, p = self.board[:], self.player
+        while True:
+            w = get_winner(b)
+            if w != 0: return w
+            if is_draw(b): return 0
+            m = random.choice(moves(b))
+            b = apply(b, m, p)
+            p = -p
+ 
+    def backprop(self, result):
+        self.visits += 1
+        self.wins   += result
+        if self.parent:
+            self.parent.backprop(result)
+ 
+def mcts_move(board, player, iterations=500):
+    root = Node(board, player)
+    for _ in range(iterations):
+        node = root
+        while not node.untried and node.children:
+            node = max(node.children, key=lambda n: n.ucb1())
+        if node.untried:
+            node = node.expand()
+        result = node.simulate()
+        node.backprop(result)
+    best = max(root.children, key=lambda n: n.visits)
+    for m in moves(board):
+        if apply(board, m, player) == best.board:
+            return m
+    return moves(board)[0]
+ 
+def print_board(b):
+    sym = {1: 'X', -1: 'O', 0: '.'}
+    for i in range(0, 9, 3):
+        print(" ".join(sym[b[i+j]] for j in range(3)))
+ 
+def main():
+    board  = make_board()
+    player = 1
+    print("Tic-Tac-Toe: MCTS (X) vs Minimax (O)")
+    while True:
+        if player == 1:
+            move = mcts_move(board, player)
+            print(f"MCTS  plays position {move}")
+        else:
+            move = best_minimax_move(board, player)
+            print(f"Minimax plays position {move}")
+        board = apply(board, move, player)
+        print_board(board)
+        print()
+        w = get_winner(board)
+        if w == 1:  print("MCTS (X) wins!"); break
+        if w == -1: print("Minimax (O) wins!"); break
+        if is_draw(board): print("It is a draw!"); break
+        player = -player
+ 
+main()
